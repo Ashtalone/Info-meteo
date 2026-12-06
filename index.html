@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DBBC // AÉRO HUD</title>
+<title>Info météo</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#07060f">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="DBBC HUD">
+<meta name="apple-mobile-web-app-title" content="Info météo">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
@@ -47,7 +47,7 @@ pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px 
 .note{font-size:12px;color:var(--d);margin-top:6px}
 .wide{grid-column:1/-1}
 </style></head><body>
-<header><h1>DBBC // AÉRO HUD</h1><div><span class="chip" id="utc">UTC --:--</span> <span class="chip" id="stat">En attente</span></div></header>
+<header><h1>INFO MÉTÉO</h1><div><span class="chip" id="utc">UTC --:--</span> <span class="chip" id="stat">En attente</span></div></header>
 <main>
 <nav class="bar"><button id="tMeteo" class="on">🌤 Météo</button><button id="tStat">📡 Station</button></nav>
 <div id="vMain">
@@ -99,12 +99,12 @@ pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px 
 </main>
 <script>
 const $=s=>document.querySelector(s);
-const WID=[["age","Dernière transmission"],["resume","Résumé"],["vent","Vent"],["vis","Visibilité"],["nuages","Nébulosité"],["temp","Température"],["pilote","Info pilote"],["pres","Pression / QNH"],["tend","Tendance pression"],["alert","Alertes"],["temps","Temps présent"],["prev","Prévision (modèle)"],["hist","Historique"],["brut","SYNOP brut"]];
-let cfg={show:{age:1,resume:1,pilote:1,alert:1,vent:1,vis:1,nuages:1,temp:1,pres:1,tend:1,temps:1,prev:1,hist:1,brut:0},station:"65338",elev:"158.78",elevSol:"153.78"};
+const WID=[["age","Dernière transmission"],["resume","Résumé"],["vent","Vent"],["vis","Visibilité"],["nuages","Nébulosité"],["temp","Température"],["qnh","QNH"],["qfe","QFE piste"],["tend","Tendance pression"],["alert","Alertes"],["temps","Temps présent"],["prev","Prévision (modèle)"],["hist","Historique"],["brut","SYNOP brut"]];
+let cfg={show:{age:1,resume:1,qnh:1,qfe:1,alert:1,vent:1,vis:1,nuages:1,temp:1,pres:1,tend:1,temps:1,prev:1,hist:1,brut:0},station:"65338",elev:"158.78",elevSol:"153.78"};
 let obs=[],sel=null,fc=null,fcMsg="";
 function save(){try{localStorage.setItem("dbbc_cfg",JSON.stringify(cfg));localStorage.setItem("dbbc_obs",JSON.stringify(obs))}catch(e){}}
 function load(){try{const c=localStorage.getItem("dbbc_cfg");if(c)cfg=Object.assign(cfg,JSON.parse(c));const o=localStorage.getItem("dbbc_obs");if(o)obs=JSON.parse(o);const f=localStorage.getItem("dbbc_fc");if(f)fc=JSON.parse(f)}catch(e){}
- cfg.show=Object.assign({age:1,alert:1,tend:1,prev:1,pilote:1},cfg.show);if(cfg.elev==="167")cfg.elev="158.78";if(!cfg.elevSol)cfg.elevSol="153.78"}
+ cfg.show=Object.assign({age:1,alert:1,tend:1,prev:1,qnh:1,qfe:1},cfg.show);if(cfg.elev==="167")cfg.elev="158.78";if(!cfg.elevSol)cfg.elevSol="153.78"}
 
 /* ---- Décodage SYNOP : section 1 (données aéronautiques uniquement) ---- */
 function vvKm(c){if(!c||c.includes("/"))return null;const v=+c;
@@ -165,7 +165,7 @@ const etiq=o=>{const d=new Date(o.t0);return String(d.getUTCDate()).padStart(2,"
 const loc=t=>new Date(t).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
 function ageHTML(o){const m=Math.max(0,Math.round((Date.now()-o.t0)/60000)),h=Math.floor(m/60);
  const txt=h>=24?Math.floor(h/24)+" j "+(h%24)+" h":h>0?h+" h "+String(m%60).padStart(2,"0")+" min":m+" min";
- const c=m<=90?"g":m<=180?"a":"rr",lib=m<=90?"Données à jour":m<=180?"Données un peu anciennes":"Données anciennes";
+ const c=m<=60?"g":"rr",lib=m<=60?"À JOUR":"NON À JOUR";
  return `<div class="big" style="font-size:28px">il y a ${txt}</div><div class="sub">Observation du ${etiq(o)}${o.recu?" · ajoutée ici le "+loc(o.recu)+" (heure du téléphone)":""}</div><span class="badge ${c}">${lib}</span>`}
 function updAge(){const e=$("#ageBody"),o=sel!=null&&obs[sel]?obs[sel]:obs[obs.length-1];if(e&&o)e.innerHTML=ageHTML(o)}
 const qfeSol=o=>{const hb=parseFloat(cfg.elev),hs=parseFloat(cfg.elevSol);if(o.qfe==null||o.t==null||isNaN(hb)||isNaN(hs))return null;
@@ -190,9 +190,8 @@ const CARD={
  vis:o=>{const v=o.vis,c=v==null?"":v<1.5?"rr":v<5?"a":"g";return `<div class="big">${f1(v)}<small>km</small></div><span class="badge ${c}">${v==null?"inconnue":v<1.5?"IFR":v<5?"Dégradée":"VFR"}</span>`},
  nuages:o=>`<div class="big">${o.N==null?"--":o.N==="9"||o.N==="/"?"Obs.":o.N}<small>octas</small></div><div class="sub">Base : ${HC[o.h]||"inconnue"}</div><div class="sub">Couche basse Nh : ${o.nh??"--"} octas</div>`,
  temp:o=>{const s=o.t!=null&&o.td!=null?o.t-o.td:null;return `<div class="big">${f1(o.t)}<small>°C</small></div><div class="sub">Rosée : ${f1(o.td)} °C${o.hr!=null?" · HR "+o.hr+" %":""}</div>${s!=null?`<span class="badge ${s<=2?"rr":s<=4?"a":"g"}">Écart ${f1(s)} °</span>`:""}`},
- pilote:o=>{const q=qnh(o),f=qfeSol(o),v=o.kt_v;
-  return `<div class="wind" style="gap:28px;flex-wrap:wrap"><div class="big">${q==null?"--":q}<small>hPa QNH</small></div><div class="big" style="color:var(--l);text-shadow:0 0 16px #b6ff3b88">${f==null?"--":Math.floor(f)}<small>hPa QFE piste</small></div></div><div class="sub">${f!=null?"QFE exact "+f1(f)+" hPa · ":""}vent ${o.dir==="VRB"?"variable":o.dir==null?"--":o.dir+"°"} ${v==null?"--":v+" kt"} · visibilité ${f1(o.vis)} km</div><div class="note">Calculé depuis le SYNOP (baromètre à ${cfg.elev} m, piste à ${cfg.elevSol} m), arrondi à l’hPa inférieur. Information indicative : les valeurs officielles de la station font foi.</div>`},
- pres:o=>{const q=qnh(o);return `<div class="big">${q==null?"--":q}<small>hPa QNH</small></div><div class="sub">QFE : ${f1(o.qfe)} hPa · QFF : ${f1(o.qff)} hPa</div><div class="note">${q==null?"Renseigne l’altitude de référence pour calculer le QNH.":"QNH calculé (atmosphère standard OACI), arrondi à l’hPa inférieur. À comparer au METAR."}</div>`},
+ qnh:o=>{const q=qnh(o);return `<div class="big">${q==null?"--":q}<small>hPa</small></div><div class="note">${q==null?"Renseigne l’altitude du baromètre dans l’onglet Station.":"Calculé depuis le SYNOP, arrondi à l’hPa inférieur. À comparer au METAR."}</div>`},
+ qfe:o=>{const f=qfeSol(o);return `<div class="big" style="color:var(--l);text-shadow:0 0 16px #b6ff3b88">${f==null?"--":Math.floor(f)}<small>hPa</small></div><div class="sub">${f!=null?"QFE exact "+f1(f)+" hPa · ":""}baromètre ${f1(o.qfe)} · QFF ${f1(o.qff)}</div><div class="note">${f==null?"Renseigne les altitudes dans l’onglet Station.":"Valeur indicative : les valeurs officielles de la station font foi."}</div>`},
  temps:o=>`<div class="big" style="font-size:22px">${o.ww==null?"--":ww(o.ww)}</div><div class="sub">Code ww ${o.ww??"--"}</div>`,
  tend:o=>{const t=tend(o),v=t.d3!=null?t.d3:t.d24,ar=x=>x==null?"":x>0.3?"↗":x<-0.3?"↘":"→";
   if(v==null)return `<div class="sub">Tendance indisponible : colle aussi le message de 3 h plus tôt, ou un SYNOP avec section 333.</div>`;
