@@ -99,12 +99,12 @@ pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px 
 </main>
 <script>
 const $=s=>document.querySelector(s);
-const WID=[["resume","Résumé"],["vent","Vent"],["vis","Visibilité"],["nuages","Nébulosité"],["temp","Température"],["pilote","Info pilote"],["pres","Pression / QNH"],["tend","Tendance pression"],["alert","Alertes"],["temps","Temps présent"],["prev","Prévision (modèle)"],["hist","Historique"],["brut","SYNOP brut"]];
-let cfg={show:{resume:1,pilote:1,alert:1,vent:1,vis:1,nuages:1,temp:1,pres:1,tend:1,temps:1,prev:1,hist:1,brut:0},station:"65338",elev:"158.78",elevSol:"153.78"};
+const WID=[["age","Dernière transmission"],["resume","Résumé"],["vent","Vent"],["vis","Visibilité"],["nuages","Nébulosité"],["temp","Température"],["pilote","Info pilote"],["pres","Pression / QNH"],["tend","Tendance pression"],["alert","Alertes"],["temps","Temps présent"],["prev","Prévision (modèle)"],["hist","Historique"],["brut","SYNOP brut"]];
+let cfg={show:{age:1,resume:1,pilote:1,alert:1,vent:1,vis:1,nuages:1,temp:1,pres:1,tend:1,temps:1,prev:1,hist:1,brut:0},station:"65338",elev:"158.78",elevSol:"153.78"};
 let obs=[],sel=null,fc=null,fcMsg="";
 function save(){try{localStorage.setItem("dbbc_cfg",JSON.stringify(cfg));localStorage.setItem("dbbc_obs",JSON.stringify(obs))}catch(e){}}
 function load(){try{const c=localStorage.getItem("dbbc_cfg");if(c)cfg=Object.assign(cfg,JSON.parse(c));const o=localStorage.getItem("dbbc_obs");if(o)obs=JSON.parse(o);const f=localStorage.getItem("dbbc_fc");if(f)fc=JSON.parse(f)}catch(e){}
- cfg.show=Object.assign({alert:1,tend:1,prev:1,pilote:1},cfg.show);if(cfg.elev==="167")cfg.elev="158.78";if(!cfg.elevSol)cfg.elevSol="153.78"}
+ cfg.show=Object.assign({age:1,alert:1,tend:1,prev:1,pilote:1},cfg.show);if(cfg.elev==="167")cfg.elev="158.78";if(!cfg.elevSol)cfg.elevSol="153.78"}
 
 /* ---- Décodage SYNOP : section 1 (données aéronautiques uniquement) ---- */
 function vvKm(c){if(!c||c.includes("/"))return null;const v=+c;
@@ -151,7 +151,7 @@ function ingest(text){
  let m,n=0;
  while((m=re.exec(text))){const d=decode((m[3]?"CCA ":"")+m[4]);if(!d)continue;
   if(cfg.station&&d.station!==cfg.station)continue;
-  d.ts=m[1]?m[1]+" "+m[2]:null;d.t0=quand(d,d.ts);
+  d.ts=m[1]?m[1]+" "+m[2]:null;d.t0=quand(d,d.ts);d.recu=Date.now();
   const ex=obs.find(o=>o.t0===d.t0&&o.station===d.station);
   if(ex){const mieux=d.ts&&ex.ts?d.ts>ex.ts:(d.cca&&!ex.cca);if(!mieux)continue;obs=obs.filter(o=>o!==ex)}
   obs.push(d);n++}
@@ -162,6 +162,12 @@ function setStat(c,t){const e=$("#stat");e.className="chip "+c;e.textContent=t}
 /* ---- Affichage ---- */
 const f1=v=>v==null||isNaN(v)?"--":(Math.round(v*10)/10).toString();
 const etiq=o=>{const d=new Date(o.t0);return String(d.getUTCDate()).padStart(2,"0")+"/"+String(d.getUTCMonth()+1).padStart(2,"0")+" "+o.heure+"h UTC"};
+const loc=t=>new Date(t).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+function ageHTML(o){const m=Math.max(0,Math.round((Date.now()-o.t0)/60000)),h=Math.floor(m/60);
+ const txt=h>=24?Math.floor(h/24)+" j "+(h%24)+" h":h>0?h+" h "+String(m%60).padStart(2,"0")+" min":m+" min";
+ const c=m<=90?"g":m<=180?"a":"rr",lib=m<=90?"Données à jour":m<=180?"Données un peu anciennes":"Données anciennes";
+ return `<div class="big" style="font-size:28px">il y a ${txt}</div><div class="sub">Observation du ${etiq(o)}${o.recu?" · ajoutée ici le "+loc(o.recu)+" (heure du téléphone)":""}</div><span class="badge ${c}">${lib}</span>`}
+function updAge(){const e=$("#ageBody"),o=sel!=null&&obs[sel]?obs[sel]:obs[obs.length-1];if(e&&o)e.innerHTML=ageHTML(o)}
 const qfeSol=o=>{const hb=parseFloat(cfg.elev),hs=parseFloat(cfg.elevSol);if(o.qfe==null||o.t==null||isNaN(hb)||isNaN(hs))return null;
  const e=o.td!=null?6.112*Math.exp(17.62*o.td/(243.12+o.td)):0,Tv=(o.t+273.15)*(1+0.378*e/o.qfe);
  return o.qfe*Math.exp(9.80665*(hb-hs)/(287.05*Tv))};
@@ -171,6 +177,7 @@ function compass(d){const r=typeof d==="number"?d:0;
  <text x="50" y="14" fill="#7d86a8" font-size="9" text-anchor="middle">N</text>
  <g transform="rotate(${r} 50 50)"><polygon points="50,8 57,50 50,44 43,50" fill="#ff2bd6" style="filter:drop-shadow(0 0 5px #ff2bd6)"/><polygon points="50,92 56,50 50,56 44,50" fill="#00f0ff" fill-opacity=".5"/></g></svg>`}
 const CARD={
+ age:o=>`<div id="ageBody">${ageHTML(o)}</div>`,
  resume:o=>{const p=[];
   if(o.kt_v!=null)p.push(o.kt_v===0?"vent calme":"vent "+(o.dir==="VRB"?"variable":o.dir+"°")+" "+o.kt_v+" kt");
   if(o.vis!=null)p.push("visibilité "+f1(o.vis)+" km");
@@ -222,7 +229,7 @@ async function prevision(){
 function render(){
  const o=sel!=null&&obs[sel]?obs[sel]:obs[obs.length-1],G=$("#grid"),last=o&&o===obs[obs.length-1];
  const cartes=WID.filter(w=>cfg.show[w[0]]).map(w=>{const k=w[0];if(!o&&k!=="prev")return"";
-  const large=k==="hist"||k==="brut"||k==="resume"||k==="prev",sansDate=k==="hist"||k==="prev"||!o;
+  const large=k==="hist"||k==="brut"||k==="resume"||k==="prev"||k==="age",sansDate=k==="hist"||k==="prev"||k==="age"||!o;
   return `<div class="card ${large?"wide":""}"><h2>${w[1]}${sansDate?"":" · "+o.station+" · "+etiq(o)+(last?" · le plus récent":"")}</h2>${CARD[k](o)}</div>`}).join("");
  G.innerHTML=(o?"":'<div class="card wide"><h2>Aucune observation</h2><div class="sub">Copie des messages SYNOP sur le site, puis colle-les ci-dessus.</div></div>')+cartes;
  document.querySelectorAll("#grid tr[data-i]").forEach(r=>r.onclick=()=>{sel=+r.dataset.i;render()});
@@ -250,6 +257,7 @@ $("#elev").oninput=e=>{cfg.elev=e.target.value;save();render();updStat()};
 $("#elevSol").oninput=e=>{cfg.elevSol=e.target.value;save();render();updStat()};
 $("#station").oninput=e=>{cfg.station=e.target.value.trim();save()};
 setInterval(()=>{const n=new Date();$("#utc").textContent="UTC "+n.toISOString().slice(11,16)},1000);
+setInterval(updAge,30000);
 load();$("#station").value=cfg.station;$("#elev").value=cfg.elev;$("#elevSol").value=cfg.elevSol;updStat();wbtns();
 if(obs.length){$("#pSrc").classList.remove("open");$("#bSrc").classList.remove("on")}
 render();
