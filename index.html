@@ -46,12 +46,13 @@ tr.sel td{color:var(--m)}tbody tr{cursor:pointer}
 pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px Consolas,monospace}
 .note{font-size:12px;color:var(--d);margin-top:6px}
 .wide{grid-column:1/-1}
+.urow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}.urow span{min-width:150px;color:var(--d);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
 </style></head><body>
 <header><h1>INFO MÉTÉO</h1><div><span class="chip" id="utc">UTC --:--</span> <span class="chip" id="stat">En attente</span></div></header>
 <main>
 <nav class="bar"><button id="tMeteo" class="on">🌤 Météo</button><button id="tStat">📡 Station</button></nav>
 <div id="vMain">
-<div class="bar"><button id="bSrc" class="on">📋 Coller des SYNOP</button><button id="bWid">🎛 Widgets</button><button id="bClr">🗑 Effacer</button></div>
+<div class="bar"><button id="bSrc" class="on">📋 Coller des SYNOP</button><button id="bWid">🎛 Widgets</button><button id="bUni">📏 Unités</button><button id="bClr">🗑 Effacer</button></div>
 
 <section class="panel open" id="pSrc">
 <h3>Colle ici les messages copiés sur le site SYNOP</h3>
@@ -61,6 +62,8 @@ pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px 
 </section>
 
 <section class="panel" id="pWid"><h3>Choisir ce qui s’affiche sur la page principale</h3><div class="bar" id="wBtns"></div></section>
+
+<section class="panel" id="pUni"><h3>Unités d’affichage</h3><div id="uBox"></div></section>
 
 <div class="grid" id="grid"></div>
 </div>
@@ -100,17 +103,34 @@ pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px 
 <script>
 const $=s=>document.querySelector(s);
 const WID=[["age","Dernière transmission"],["resume","Résumé"],["vent","Vent"],["vis","Visibilité"],["nuages","Nébulosité"],["temp","Température"],["qnh","QNH"],["qfe","QFE piste"],["tend","Tendance pression"],["alert","Alertes"],["temps","Temps présent"],["prev","Prévision (modèle)"],["hist","Historique"],["brut","SYNOP brut"]];
-let cfg={show:{age:1,resume:1,qnh:1,qfe:1,alert:1,vent:1,vis:1,nuages:1,temp:1,pres:1,tend:1,temps:1,prev:1,hist:1,brut:0},station:"65338",elev:"158.78",elevSol:"153.78"};
+let cfg={show:{age:1,resume:1,qnh:1,qfe:1,alert:1,vent:1,vis:1,nuages:1,temp:1,pres:1,tend:1,temps:1,prev:1,hist:1,brut:0},station:"65338",elev:"158.78",elevSol:"153.78",units:{vent:"kt",vis:"km",temp:"C",pres:"hPa",haut:"m"}};
+const UDEF={vent:"kt",vis:"km",temp:"C",pres:"hPa",haut:"m"};
 let obs=[],sel=null,fc=null,fcMsg="";
 function save(){try{localStorage.setItem("dbbc_cfg",JSON.stringify(cfg));localStorage.setItem("dbbc_obs",JSON.stringify(obs))}catch(e){}}
 function load(){try{const c=localStorage.getItem("dbbc_cfg");if(c)cfg=Object.assign(cfg,JSON.parse(c));const o=localStorage.getItem("dbbc_obs");if(o)obs=JSON.parse(o);const f=localStorage.getItem("dbbc_fc");if(f)fc=JSON.parse(f)}catch(e){}
- cfg.show=Object.assign({age:1,alert:1,tend:1,prev:1,qnh:1,qfe:1},cfg.show);if(cfg.elev==="167")cfg.elev="158.78";if(!cfg.elevSol)cfg.elevSol="153.78"}
+ cfg.show=Object.assign({age:1,alert:1,tend:1,prev:1,qnh:1,qfe:1},cfg.show);if(cfg.elev==="167")cfg.elev="158.78";if(!cfg.elevSol)cfg.elevSol="153.78";cfg.units=Object.assign({},UDEF,cfg.units)}
 
 /* ---- Décodage SYNOP : section 1 (données aéronautiques uniquement) ---- */
 function vvKm(c){if(!c||c.includes("/"))return null;const v=+c;
  if(v<=50)return v/10;if(v>=56&&v<=80)return v-50;if(v>=81&&v<=88)return 30+5*(v-80);
  return {90:0.04,91:0.05,92:0.2,93:0.5,94:1,95:2,96:4,97:10,98:20,99:55}[v]??null}
-const HC={0:"0–50 m",1:"50–100 m",2:"100–200 m",3:"200–300 m",4:"300–600 m",5:"600–1000 m",6:"1000–1500 m",7:"1500–2000 m",8:"2000–2500 m",9:"> 2500 m ou pas de nuage"};
+const HC={0:[0,50],1:[50,100],2:[100,200],3:[200,300],4:[300,600],5:[600,1000],6:[1000,1500],7:[1500,2000],8:[2000,2500],9:[2500,null]};
+/* ---- Unités d'affichage (les calculs et les seuils restent en kt, km, °C, hPa, m) ---- */
+function hcs(h){const r=HC[h];if(!r)return"inconnue";const ft=cfg.units.haut==="ft",c=x=>ft?Math.round(x*3.28084/10)*10:x,u=ft?" ft":" m";
+ return r[1]==null?"> "+c(r[0])+u+" ou pas de nuage":c(r[0])+"–"+c(r[1])+u}
+const uVent=()=>({kt:"kt",kmh:"km/h",ms:"m/s",mph:"mph"})[cfg.units.vent]||"kt";
+const fVent=kt=>{if(kt==null||isNaN(kt))return"--";const u=cfg.units.vent,x=kt*(u==="kmh"?1.852:u==="ms"?0.514444:u==="mph"?1.150779:1);return u==="ms"?(Math.round(x*10)/10).toString():String(Math.round(x))};
+const sousVent=kt=>{if(kt==null)return"";return cfg.units.vent==="kt"?Math.round(kt*1.852)+" km/h":kt+" kt"};
+const uVis=()=>({km:"km",m:"m",sm:"SM"})[cfg.units.vis]||"km";
+const fVis=km=>{if(km==null||isNaN(km))return"--";const u=cfg.units.vis;return u==="m"?String(Math.round(km*1000)):u==="sm"?(Math.round(km/1.609344*10)/10).toString():(Math.round(km*10)/10).toString()};
+const uTemp=()=>({C:"°C",F:"°F",K:"K"})[cfg.units.temp]||"°C";
+const fTemp=c=>{if(c==null||isNaN(c))return"--";const u=cfg.units.temp,x=u==="F"?c*1.8+32:u==="K"?c+273.15:c;return(Math.round(x*10)/10).toString()};
+const dTemp=d=>cfg.units.temp==="F"?d*1.8:d;
+const uPres=()=>({hPa:"hPa",inHg:"inHg",mmHg:"mmHg"})[cfg.units.pres]||"hPa";
+/* mode "i" : valeur arrondie déjà à l'hPa inférieur ; mode "d" : détail */
+const fPres=(h,mode)=>{if(h==null||isNaN(h))return"--";const u=cfg.units.pres;
+ if(u==="inHg")return(h*0.02952998).toFixed(2);if(u==="mmHg")return(h*0.750062).toFixed(1);
+ return mode==="i"?String(Math.round(h)):(Math.round(h*10)/10).toString()};
 function ww(n){if(n<=3)return"Aucun phénomène significatif";if(n<=5)return"Brume sèche / fumée";if(n<=9)return"Poussière ou sable";
  if(n==10)return"Brume";if(n<=12)return"Brouillard en bancs";if(n==17)return"Orage sans précipitation";if(n==18)return"Grains";
  if(n<=29)return"Phénomène terminé (heure précédente)";if(n<=35)return"Tempête de sable / poussière";if(n<=49)return"Brouillard";
@@ -179,41 +199,41 @@ function compass(d){const r=typeof d==="number"?d:0;
 const CARD={
  age:o=>`<div id="ageBody">${ageHTML(o)}</div>`,
  resume:o=>{const p=[];
-  if(o.kt_v!=null)p.push(o.kt_v===0?"vent calme":"vent "+(o.dir==="VRB"?"variable":o.dir+"°")+" "+o.kt_v+" kt");
-  if(o.vis!=null)p.push("visibilité "+f1(o.vis)+" km");
-  if(o.N!=null&&/\d/.test(o.N))p.push("nébulosité "+o.N+"/8, base "+(HC[o.h]||"inconnue"));
-  if(o.t!=null)p.push(f1(o.t)+" °C, rosée "+f1(o.td)+" °C");
-  const q=qnh(o);if(q!=null)p.push("QNH "+q+" hPa");
+  if(o.kt_v!=null)p.push(o.kt_v===0?"vent calme":"vent "+(o.dir==="VRB"?"variable":o.dir+"°")+" "+fVent(o.kt_v)+" "+uVent());
+  if(o.vis!=null)p.push("visibilité "+fVis(o.vis)+" "+uVis());
+  if(o.N!=null&&/\d/.test(o.N))p.push("nébulosité "+o.N+"/8, base "+hcs(o.h));
+  if(o.t!=null)p.push(fTemp(o.t)+" "+uTemp()+", rosée "+fTemp(o.td)+" "+uTemp());
+  const q=qnh(o);if(q!=null)p.push("QNH "+fPres(q,"i")+" "+uPres());
   if(o.ww!=null)p.push(ww(o.ww).toLowerCase());
   return `<div class="sub" style="font-size:15px;color:var(--t)">${p.join(" · ")}</div>`},
- vent:o=>{const v=o.kt_v;return `<div class="wind">${compass(o.dir)}<div><div class="big">${o.dir==="VRB"?"VRB":o.dir==null?"--":String(o.dir).padStart(3,"0")+"°"}<small>${v==null?"":v+" kt"}</small></div><div class="sub">${v==null?"":Math.round(v*1.852)+" km/h"}${v===0?" · calme":""}</div></div></div>`},
- vis:o=>{const v=o.vis,c=v==null?"":v<1.5?"rr":v<5?"a":"g";return `<div class="big">${f1(v)}<small>km</small></div><span class="badge ${c}">${v==null?"inconnue":v<1.5?"IFR":v<5?"Dégradée":"VFR"}</span>`},
- nuages:o=>`<div class="big">${o.N==null?"--":o.N==="9"||o.N==="/"?"Obs.":o.N}<small>octas</small></div><div class="sub">Base : ${HC[o.h]||"inconnue"}</div><div class="sub">Couche basse Nh : ${o.nh??"--"} octas</div>`,
- temp:o=>{const s=o.t!=null&&o.td!=null?o.t-o.td:null;return `<div class="big">${f1(o.t)}<small>°C</small></div><div class="sub">Rosée : ${f1(o.td)} °C${o.hr!=null?" · HR "+o.hr+" %":""}</div>${s!=null?`<span class="badge ${s<=2?"rr":s<=4?"a":"g"}">Écart ${f1(s)} °</span>`:""}`},
- qnh:o=>{const q=qnh(o);return `<div class="big">${q==null?"--":q}<small>hPa</small></div><div class="note">${q==null?"Renseigne l’altitude du baromètre dans l’onglet Station.":"Calculé depuis le SYNOP, arrondi à l’hPa inférieur. À comparer au METAR."}</div>`},
- qfe:o=>{const f=qfeSol(o);return `<div class="big" style="color:var(--l);text-shadow:0 0 16px #b6ff3b88">${f==null?"--":Math.floor(f)}<small>hPa</small></div><div class="sub">${f!=null?"QFE exact "+f1(f)+" hPa · ":""}baromètre ${f1(o.qfe)} · QFF ${f1(o.qff)}</div><div class="note">${f==null?"Renseigne les altitudes dans l’onglet Station.":"Valeur indicative : les valeurs officielles de la station font foi."}</div>`},
+ vent:o=>{const v=o.kt_v;return `<div class="wind">${compass(o.dir)}<div><div class="big">${o.dir==="VRB"?"VRB":o.dir==null?"--":String(o.dir).padStart(3,"0")+"°"}<small>${v==null?"":fVent(v)+" "+uVent()}</small></div><div class="sub">${sousVent(v)}${v===0?" · calme":""}</div></div></div>`},
+ vis:o=>{const v=o.vis,c=v==null?"":v<1.5?"rr":v<5?"a":"g";return `<div class="big">${fVis(v)}<small>${uVis()}</small></div><span class="badge ${c}">${v==null?"inconnue":v<1.5?"IFR":v<5?"Dégradée":"VFR"}</span>`},
+ nuages:o=>`<div class="big">${o.N==null?"--":o.N==="9"||o.N==="/"?"Obs.":o.N}<small>octas</small></div><div class="sub">Base : ${hcs(o.h)}</div><div class="sub">Couche basse Nh : ${o.nh??"--"} octas</div>`,
+ temp:o=>{const s=o.t!=null&&o.td!=null?o.t-o.td:null;return `<div class="big">${fTemp(o.t)}<small>${uTemp()}</small></div><div class="sub">Rosée : ${fTemp(o.td)} ${uTemp()}${o.hr!=null?" · HR "+o.hr+" %":""}</div>${s!=null?`<span class="badge ${s<=2?"rr":s<=4?"a":"g"}">Écart ${f1(dTemp(s))} °</span>`:""}`},
+ qnh:o=>{const q=qnh(o);return `<div class="big">${q==null?"--":fPres(q,"i")}<small>${uPres()}</small></div><div class="note">${q==null?"Renseigne l’altitude du baromètre dans l’onglet Station.":"Calculé depuis le SYNOP, arrondi à l’hPa inférieur. À comparer au METAR."}</div>`},
+ qfe:o=>{const f=qfeSol(o);return `<div class="big" style="color:var(--l);text-shadow:0 0 16px #b6ff3b88">${f==null?"--":fPres(Math.floor(f),"i")}<small>${uPres()}</small></div><div class="sub">${f!=null?"QFE exact "+fPres(f,"d")+" "+uPres()+" · ":""}baromètre ${fPres(o.qfe,"d")} · QFF ${fPres(o.qff,"d")} ${uPres()}</div><div class="note">${f==null?"Renseigne les altitudes dans l’onglet Station.":"Valeur indicative : les valeurs officielles de la station font foi."}</div>`},
  temps:o=>`<div class="big" style="font-size:22px">${o.ww==null?"--":ww(o.ww)}</div><div class="sub">Code ww ${o.ww??"--"}</div>`,
  tend:o=>{const t=tend(o),v=t.d3!=null?t.d3:t.d24,ar=x=>x==null?"":x>0.3?"↗":x<-0.3?"↘":"→";
   if(v==null)return `<div class="sub">Tendance indisponible : colle aussi le message de 3 h plus tôt, ou un SYNOP avec section 333.</div>`;
   const nette=(t.d24!=null&&t.d24<=-3)||(t.d3!=null&&t.d3<=-4),hausse=(t.d24!=null&&t.d24>=3)||(t.d3!=null&&t.d3>=4);
-  return `<div class="big">${ar(v)} ${v>0?"+":""}${f1(v)}<small>hPa ${t.d3!=null?"/ 3 h":"/ 24 h"}</small></div>${t.d3!=null&&t.d24!=null?`<div class="sub">Sur 24 h : ${t.d24>0?"+":""}${f1(t.d24)} hPa</div>`:""}<span class="badge ${nette?"a":"g"}">${nette?"Baisse marquée":hausse?"Hausse marquée":"Pression stable"}</span><div class="note">Sous les tropiques la pression varie naturellement dans la journée : fie-toi surtout à la tendance sur 24 h. Indicatif seulement.</div>`},
+  return `<div class="big">${ar(v)} ${v>0?"+":""}${fPres(v,"d")}<small>${uPres()} ${t.d3!=null?"/ 3 h":"/ 24 h"}</small></div>${t.d3!=null&&t.d24!=null?`<div class="sub">Sur 24 h : ${t.d24>0?"+":""}${fPres(t.d24,"d")} ${uPres()}</div>`:""}<span class="badge ${nette?"a":"g"}">${nette?"Baisse marquée":hausse?"Hausse marquée":"Pression stable"}</span><div class="note">Sous les tropiques la pression varie naturellement dans la journée : fie-toi surtout à la tendance sur 24 h. Indicatif seulement.</div>`},
  alert:o=>{const a=alertes(o);return (a.length?a.map(x=>`<span class="badge ${x[0]}" style="margin:3px 6px 3px 0">${x[1]}</span>`).join(" "):`<span class="badge g">Aucune alerte</span>`)+`<div class="note">Règles simples sur l’observation en cours. Indicatif, non opérationnel.</div>`},
  prev:()=>{if(!fc)return `<div class="sub">${fcMsg||"Prévision non chargée."}</div><div class="bar" style="margin-top:8px"><button id="bPrev">Charger la prévision</button></div>`;
   const h=fc.h,now=Date.now(),L=[];
   for(let i=0;i<h.time.length&&L.length<9;i++){const tt=new Date(h.time[i]+"Z");if(tt.getTime()<now-3600000||tt.getUTCHours()%3)continue;
-   L.push(`<tr><td>${String(tt.getUTCHours()).padStart(2,"0")}h</td><td>${h.wind_direction_10m[i]==null?"--":Math.round(h.wind_direction_10m[i])}°/${h.wind_speed_10m[i]==null?"--":Math.round(h.wind_speed_10m[i])}kt</td><td>${h.cloud_cover[i]??"--"} %</td><td>${h.precipitation_probability?h.precipitation_probability[i]??"--":"--"} %</td><td>${h.visibility[i]==null?"--":f1(h.visibility[i]/1000)}</td><td>${f1(h.temperature_2m[i])}</td></tr>`)}
+   L.push(`<tr><td>${String(tt.getUTCHours()).padStart(2,"0")}h</td><td>${h.wind_direction_10m[i]==null?"--":Math.round(h.wind_direction_10m[i])}°/${fVent(h.wind_speed_10m[i])}${uVent()}</td><td>${h.cloud_cover[i]??"--"} %</td><td>${h.precipitation_probability?h.precipitation_probability[i]??"--":"--"} %</td><td>${fVis(h.visibility[i]==null?null:h.visibility[i]/1000)}</td><td>${fTemp(h.temperature_2m[i])}</td></tr>`)}
   const age=Math.round((now-fc.t)/60000);
-  return `<table><tr><th>UTC</th><th>Vent</th><th>Nuages</th><th>Pluie</th><th>Vis km</th><th>T °C</th></tr>${L.join("")}</table><div class="note">${fcMsg?fcMsg+" · ":""}Modèle Open-Meteo, mis à jour il y a ${age} min. Prévision de modèle, non officielle : ne remplace pas le TAF.</div><div class="bar" style="margin-top:8px"><button id="bPrev">Actualiser</button></div>`},
+  return `<table><tr><th>UTC</th><th>Vent</th><th>Nuages</th><th>Pluie</th><th>Vis ${uVis()}</th><th>T ${uTemp()}</th></tr>${L.join("")}</table><div class="note">${fcMsg?fcMsg+" · ":""}Modèle Open-Meteo, mis à jour il y a ${age} min. Prévision de modèle, non officielle : ne remplace pas le TAF.</div><div class="bar" style="margin-top:8px"><button id="bPrev">Actualiser</button></div>`},
  brut:o=>`<pre>${o.raw}</pre>`,
- hist:o=>`<table><tr><th>Date</th><th>Vent</th><th>Vis</th><th>T</th><th>QNH</th></tr>${obs.map((x,i)=>[x,i]).slice(-12).reverse().map(([x,i])=>`<tr data-i="${i}" class="${x===o?"sel":""}"><td>${etiq(x)}</td><td>${x.dir==null?"--":x.dir}°/${x.kt_v??"--"}kt</td><td>${f1(x.vis)}</td><td>${f1(x.t)}</td><td>${qnh(x)??"--"}</td></tr>`).join("")}</table><div class="note">Touche une ligne pour afficher cette observation.</div>`};
+ hist:o=>`<table><tr><th>Date</th><th>Vent</th><th>Vis (${uVis()})</th><th>T (${uTemp()})</th><th>QNH (${uPres()})</th></tr>${obs.map((x,i)=>[x,i]).slice(-12).reverse().map(([x,i])=>`<tr data-i="${i}" class="${x===o?"sel":""}"><td>${etiq(x)}</td><td>${x.dir==null?"--":x.dir}°/${fVent(x.kt_v)}${uVent()}</td><td>${fVis(x.vis)}</td><td>${fTemp(x.t)}</td><td>${fPres(qnh(x),"i")}</td></tr>`).join("")}</table><div class="note">Touche une ligne pour afficher cette observation.</div>`};
 function tend(o){let d3=o.tend3!=null?o.tend3:null;
  if(d3==null&&o.qfe!=null){const q=obs.find(x=>x.station===o.station&&x.t0===o.t0-10800000&&x.qfe!=null);if(q)d3=Math.round((o.qfe-q.qfe)*10)/10}
  return {d3,d24:o.p24!=null?o.p24:null}}
 function alertes(o){const a=[],t=tend(o),sp=o.t!=null&&o.td!=null?o.t-o.td:null;
- if(o.vis!=null){if(o.vis<1.5)a.push(["rr","Visibilité "+f1(o.vis)+" km : conditions IFR"]);else if(o.vis<5)a.push(["a","Visibilité réduite ("+f1(o.vis)+" km)"])}
- if(sp!=null&&sp<=2)a.push(["a","Risque de brume ou brouillard (écart "+f1(sp)+" °)"]);
- if(o.kt_v!=null&&o.kt_v>=20)a.push([o.kt_v>=30?"rr":"a","Vent fort : "+o.kt_v+" kt"]);
- if(o.h!=null&&+o.h<=3&&+o.N>=5)a.push(["a","Plafond bas : base "+HC[o.h]]);
+ if(o.vis!=null){if(o.vis<1.5)a.push(["rr","Visibilité "+fVis(o.vis)+" "+uVis()+" : conditions IFR"]);else if(o.vis<5)a.push(["a","Visibilité réduite ("+fVis(o.vis)+" "+uVis()+")"])}
+ if(sp!=null&&sp<=2)a.push(["a","Risque de brume ou brouillard (écart "+f1(dTemp(sp))+" °)"]);
+ if(o.kt_v!=null&&o.kt_v>=20)a.push([o.kt_v>=30?"rr":"a","Vent fort : "+fVent(o.kt_v)+" "+uVent()]);
+ if(o.h!=null&&+o.h<=3&&+o.N>=5)a.push(["a","Plafond bas : base "+hcs(o.h)]);
  if(o.ww>=95)a.push(["rr","Orage"]);else if(o.ww>=40&&o.ww<=49)a.push(["rr","Brouillard"]);else if((o.ww>=60&&o.ww<=69)||(o.ww>=80&&o.ww<=84))a.push(["a","Précipitations : "+ww(o.ww)]);
  if((t.d24!=null&&t.d24<=-3)||(t.d3!=null&&t.d3<=-4))a.push(["a","Baisse de pression marquée"]);
  if(o.t!=null&&o.t>=35)a.push(["a","Forte chaleur : altitude-densité élevée, performances réduites"]);
@@ -236,6 +256,12 @@ function render(){
 function wbtns(){$("#wBtns").innerHTML=WID.map(w=>`<button class="${cfg.show[w[0]]?"on":""}" data-k="${w[0]}">${w[1]}</button>`).join("");
  document.querySelectorAll("#wBtns button").forEach(b=>b.onclick=()=>{cfg.show[b.dataset.k]=cfg.show[b.dataset.k]?0:1;save();wbtns();render()})}
 
+/* ---- Choix des unités ---- */
+const UNI=[["vent","Vent",[["kt","kt"],["kmh","km/h"],["ms","m/s"],["mph","mph"]]],["vis","Visibilité",[["km","km"],["m","m"],["sm","SM"]]],["temp","Température",[["C","°C"],["F","°F"],["K","K"]]],["pres","Pression (QNH, QFE…)",[["hPa","hPa"],["inHg","inHg"],["mmHg","mmHg"]]],["haut","Hauteur des nuages",[["m","m"],["ft","ft"]]]];
+function ubtns(){$("#uBox").innerHTML=UNI.map(g=>`<div class="urow"><span>${g[1]}</span>${g[2].map(o=>`<button class="${cfg.units[g[0]]===o[0]?"on":""}" data-g="${g[0]}" data-v="${o[0]}">${o[1]}</button>`).join("")}</div>`).join("")+`<div class="bar"><button id="uRaz">Valeurs par défaut</button></div><div class="note">Seul l’affichage change : les calculs et les seuils d’alerte restent en kt, km, °C, hPa. Le QNH et le QFE en inHg ou mmHg sont convertis depuis la valeur arrondie à l’hPa inférieur.</div>`;
+ document.querySelectorAll("#uBox button[data-g]").forEach(b=>b.onclick=()=>{cfg.units[b.dataset.g]=b.dataset.v;save();ubtns();render()});
+ $("#uRaz").onclick=()=>{cfg.units=Object.assign({},UDEF);save();ubtns();render()}}
+
 /* ---- Onglets ---- */
 function updStat(){const hb=parseFloat(cfg.elev),hs=parseFloat(cfg.elevSol),ok=!isNaN(hb)&&!isNaN(hs);
  $("#sDiff").textContent=ok?(hb-hs).toFixed(2)+" m":"--";
@@ -249,6 +275,7 @@ function decoder(){cfg.station=$("#station").value.trim();cfg.elev=$("#elev").va
 const tog=(p,b)=>{$(p).classList.toggle("open");$(b).classList.toggle("on",$(p).classList.contains("open"))};
 $("#bSrc").onclick=()=>tog("#pSrc","#bSrc");
 $("#bWid").onclick=()=>tog("#pWid","#bWid");
+$("#bUni").onclick=()=>tog("#pUni","#bUni");
 $("#bClr").onclick=()=>{obs=[];sel=null;save();render();setStat("","Historique effacé")};
 $("#bDec").onclick=decoder;$("#tMeteo").onclick=()=>onglet("m");$("#tStat").onclick=()=>onglet("s");
 $("#txt").addEventListener("paste",()=>setTimeout(decoder,50));
@@ -257,7 +284,7 @@ $("#elevSol").oninput=e=>{cfg.elevSol=e.target.value;save();render();updStat()};
 $("#station").oninput=e=>{cfg.station=e.target.value.trim();save()};
 setInterval(()=>{const n=new Date();$("#utc").textContent="UTC "+n.toISOString().slice(11,16)},1000);
 setInterval(updAge,30000);
-load();$("#station").value=cfg.station;$("#elev").value=cfg.elev;$("#elevSol").value=cfg.elevSol;updStat();wbtns();
+load();$("#station").value=cfg.station;$("#elev").value=cfg.elev;$("#elevSol").value=cfg.elevSol;updStat();wbtns();ubtns();
 if(obs.length){$("#pSrc").classList.remove("open");$("#bSrc").classList.remove("on")}
 render();
 if(!fc||Date.now()-fc.t>3600000)prevision();
