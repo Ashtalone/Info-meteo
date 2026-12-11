@@ -9,6 +9,9 @@
 <meta name="apple-mobile-web-app-title" content="Info météo">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 <style>
 :root{--bg:#07060f;--c:#00f0ff;--m:#ff2bd6;--l:#b6ff3b;--v:#8a5cff;--o:#ffb020;--r:#ff3b5c;--t:#e8f6ff;--d:#7d86a8}
 *{box-sizing:border-box}
@@ -46,13 +49,14 @@ tr.sel td{color:var(--m)}tbody tr{cursor:pointer}
 pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px Consolas,monospace}
 .note{font-size:12px;color:var(--d);margin-top:6px}
 .wide{grid-column:1/-1}
+a.lien{display:inline-block;text-decoration:none;background:#120d2a;color:var(--l);border:1px solid var(--l);padding:8px 14px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);transition:.15s}a.lien:hover{background:var(--l);color:#001018;box-shadow:0 0 18px var(--l)}
 .urow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}.urow span{min-width:150px;color:var(--d);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
 </style></head><body>
 <header><h1>INFO MÉTÉO</h1><div><span class="chip" id="utc">UTC --:--</span> <span class="chip" id="stat">En attente</span></div></header>
 <main>
-<nav class="bar"><button id="tMeteo" class="on">🌤 Météo</button><button id="tStat">📡 Station</button></nav>
+<nav class="bar"><button id="tMeteo" class="on">🌤 Météo</button><button id="tStat">📡 Station</button><a class="lien" href="https://mom-synop-alert.web.app" target="_blank" rel="noopener noreferrer">📨 Site SYNOP</a><a class="lien" href="https://www.flightradar24.com" target="_blank" rel="noopener noreferrer">✈ Flightradar24</a></nav>
 <div id="vMain">
-<div class="bar"><button id="bSrc" class="on">📋 Coller des SYNOP</button><button id="bWid">🎛 Widgets</button><button id="bUni">📏 Unités</button><button id="bClr">🗑 Effacer</button></div>
+<div class="bar"><button id="bSrc" class="on">📋 Coller des SYNOP</button><button id="bWid">🎛 Widgets</button><button id="bUni">📏 Unités</button><button id="bCloud">☁ Synchro SYNOP</button><button id="bClr">🗑 Effacer</button></div>
 
 <section class="panel open" id="pSrc">
 <h3>Colle ici les messages copiés sur le site SYNOP</h3>
@@ -62,6 +66,11 @@ pre{margin:0;white-space:pre-wrap;word-break:break-all;color:var(--l);font:13px 
 </section>
 
 <section class="panel" id="pWid"><h3>Choisir ce qui s’affiche sur la page principale</h3><div class="bar" id="wBtns"></div></section>
+
+<section class="panel" id="pCloud"><h3>Récupération automatique depuis le site SYNOP</h3>
+<div id="cLogin"><input id="cMail" type="email" autocomplete="username" placeholder="E-mail du compte SYNOP"><input id="cPass" type="password" autocomplete="current-password" placeholder="Mot de passe"><div class="bar"><button id="cIn">Se connecter</button></div></div>
+<div id="cOut" style="display:none"><div class="sub" id="cWho"></div><div class="bar"><button id="cLogout">Se déconnecter</button></div></div>
+<div class="note" id="cMsg">Connexion à faire une seule fois : elle est ensuite gardée sur cet appareil. Le mot de passe n’est écrit nulle part dans l’appli.</div></section>
 
 <section class="panel" id="pUni"><h3>Unités d’affichage</h3><div id="uBox"></div></section>
 
@@ -262,6 +271,31 @@ function ubtns(){$("#uBox").innerHTML=UNI.map(g=>`<div class="urow"><span>${g[1]
  document.querySelectorAll("#uBox button[data-g]").forEach(b=>b.onclick=()=>{cfg.units[b.dataset.g]=b.dataset.v;save();ubtns();render()});
  $("#uRaz").onclick=()=>{cfg.units=Object.assign({},UDEF);save();ubtns();render()}}
 
+/* ---- Synchronisation automatique (Firestore du site SYNOP) ---- */
+const FBCFG={apiKey:"AIzaSyA0EJ_GVS6288o4uzsXu6hvOQX65i-WwjI",authDomain:"mom-synop-alert.firebaseapp.com",projectId:"mom-synop-alert",storageBucket:"mom-synop-alert.firebasestorage.app",messagingSenderId:"324809639650",appId:"1:324809639650:web:f9cda613697f0fa500c0bb"};
+let cloudUnsub=null;
+const cMsg=t=>{$("#cMsg").textContent=t};
+const tsTxt=d=>d.toISOString().slice(0,10)+" "+d.toISOString().slice(11,19)+" UTC";
+function cloudStart(){
+ const lim=new Date(Date.now()-24*3600*1000);
+ cloudUnsub=firebase.firestore().collection("entries").where("timestamp",">=",lim).orderBy("timestamp","desc").onSnapshot(snap=>{
+  const L=[];snap.docs.forEach(d=>{const x=d.data();if(!x.timestamp||!x.content)return;L.push(tsTxt(x.timestamp.toDate())+" "+String(x.content).trim().replace(/=*\s*$/,"="))});
+  if(L.length)ingest(L.reverse().join("\n"));
+  setStat("ok","Synchro "+new Date().toISOString().slice(11,16)+" UTC");cMsg("Synchronisé à "+new Date().toISOString().slice(11,16)+" UTC. Les nouveaux messages arrivent seuls.")},
+  err=>{setStat("ko","Synchro en erreur");cMsg(err.code==="permission-denied"?"Accès refusé par le site SYNOP pour ce compte.":"Erreur de synchronisation : "+(err.code||err.message))})}
+function cloudInit(){
+ if(typeof firebase==="undefined"){cMsg("Service en ligne indisponible (hors connexion ?). Le collage manuel reste utilisable.");return}
+ try{firebase.initializeApp(FBCFG)}catch(e){}
+ firebase.auth().onAuthStateChanged(u=>{
+  if(cloudUnsub){cloudUnsub();cloudUnsub=null}
+  $("#cLogin").style.display=u?"none":"";$("#cOut").style.display=u?"":"none";
+  if(u){$("#cWho").textContent="Connecté : "+u.email;cMsg("Synchronisation en cours…");cloudStart()}
+  else cMsg("Non connecté. Connexion à faire une seule fois : elle est ensuite gardée sur cet appareil.")});
+ $("#cIn").onclick=()=>{const m=$("#cMail").value.trim(),p=$("#cPass").value;if(!m||!p){cMsg("Saisis l’e-mail et le mot de passe.");return}
+  cMsg("Connexion…");firebase.auth().signInWithEmailAndPassword(m,p).then(()=>{$("#cPass").value=""}).catch(e=>{
+   cMsg(/invalid|wrong|user-not-found/.test(e.code)?"E-mail ou mot de passe incorrect.":"Connexion impossible : "+e.code)})};
+ $("#cLogout").onclick=()=>firebase.auth().signOut()}
+
 /* ---- Onglets ---- */
 function updStat(){const hb=parseFloat(cfg.elev),hs=parseFloat(cfg.elevSol),ok=!isNaN(hb)&&!isNaN(hs);
  $("#sDiff").textContent=ok?(hb-hs).toFixed(2)+" m":"--";
@@ -276,6 +310,7 @@ const tog=(p,b)=>{$(p).classList.toggle("open");$(b).classList.toggle("on",$(p).
 $("#bSrc").onclick=()=>tog("#pSrc","#bSrc");
 $("#bWid").onclick=()=>tog("#pWid","#bWid");
 $("#bUni").onclick=()=>tog("#pUni","#bUni");
+$("#bCloud").onclick=()=>tog("#pCloud","#bCloud");
 $("#bClr").onclick=()=>{obs=[];sel=null;save();render();setStat("","Historique effacé")};
 $("#bDec").onclick=decoder;$("#tMeteo").onclick=()=>onglet("m");$("#tStat").onclick=()=>onglet("s");
 $("#txt").addEventListener("paste",()=>setTimeout(decoder,50));
@@ -284,7 +319,7 @@ $("#elevSol").oninput=e=>{cfg.elevSol=e.target.value;save();render();updStat()};
 $("#station").oninput=e=>{cfg.station=e.target.value.trim();save()};
 setInterval(()=>{const n=new Date();$("#utc").textContent="UTC "+n.toISOString().slice(11,16)},1000);
 setInterval(updAge,30000);
-load();$("#station").value=cfg.station;$("#elev").value=cfg.elev;$("#elevSol").value=cfg.elevSol;updStat();wbtns();ubtns();
+load();$("#station").value=cfg.station;$("#elev").value=cfg.elev;$("#elevSol").value=cfg.elevSol;updStat();wbtns();ubtns();cloudInit();
 if(obs.length){$("#pSrc").classList.remove("open");$("#bSrc").classList.remove("on")}
 render();
 if(!fc||Date.now()-fc.t>3600000)prevision();
